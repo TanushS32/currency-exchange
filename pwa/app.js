@@ -39,8 +39,9 @@ function solveCnTotalForGrand(target, service, deal, noCharges) {
 }
 
 function computeTotals(cn, service, deal, noCharges) {
-  if (cn > CN_LIMIT) return { cn, cnGst: 0, service, serviceGst: 0, charges: 0, grand: 0, overLimit: true };
+  // The ₹10 lakh cap is for the charges table; with no charges there is no cap.
   if (noCharges) return { cn, cnGst: 0, service: 0, serviceGst: 0, charges: 0, grand: cn, overLimit: false };
+  if (cn > CN_LIMIT) return { cn, cnGst: 0, service, serviceGst: 0, charges: 0, grand: 0, overLimit: true };
   const cnGst = computeCnGst(cn);
   const serviceGst = service * 0.18;
   const charges = Math.round(cnGst + service + serviceGst);
@@ -241,6 +242,12 @@ function setNoCharges(on) {
   recalc();
 }
 
+// Shadow at the bottom of the lines card while more lines are hidden below.
+function updateLinesShadow() {
+  const box = $("lines");
+  box.classList.toggle("scrolls", box.scrollHeight - box.scrollTop - box.clientHeight > 4);
+}
+
 /* Only updates text — never rebuilds an input while someone is typing in it. */
 function recalc() {
   let cn = 0;
@@ -253,6 +260,8 @@ function recalc() {
 
   const multi = lines.length > 1;
   $("lines").classList.toggle("single", !multi);
+  $("lineCount").textContent = multi ? `· ${lines.length}` : "";
+  updateLinesShadow();
   const grand = $("grand");
   if (document.activeElement !== grand) grand.value = totals.overLimit ? "" : money(totals.grand);
   const editable = !multi || !!selected;
@@ -706,7 +715,18 @@ $("imgViewClose").addEventListener("click", () => {
 /* ================= WIRING ================= */
 $("saleBtn").addEventListener("click", () => setDeal("sale"));
 $("purchaseBtn").addEventListener("click", () => setDeal("purchase"));
-$("addLineBtn").addEventListener("click", () => addLine({}, { focus: true }));
+$("addLineBtn").addEventListener("click", () => {
+  // Don't pile up empty lines: if the last one is still blank, go to it instead.
+  const last = lines[lines.length - 1];
+  if (last && lines.length > 1 && !last.name.value.trim() && !last.qty.value.trim() && !last.rate.value.trim()) {
+    last.el.scrollIntoView({ block: "nearest" });
+    last.name.focus();
+    toast("Fill in this line first.");
+    return;
+  }
+  const line = addLine({}, { focus: true });
+  line.el.scrollIntoView({ block: "nearest" });
+});
 $("noCharges").addEventListener("change", e => setNoCharges(e.target.checked));
 $("service").addEventListener("input", e => { cleanNumber(e.target, e); recalc(); });
 $("detailsBtn").addEventListener("click", () => {
@@ -726,7 +746,8 @@ $("tabHistory").addEventListener("click", () => showTab("history"));
 $("sheetClose").addEventListener("click", () => closePreview());
 $("styleModern").addEventListener("click", () => setStyle("modern"));
 $("styleLedger").addEventListener("click", () => setStyle("ledger"));
-window.addEventListener("resize", () => { if (!$("sheet").hidden) layoutPreview(); });
+window.addEventListener("resize", () => { if (!$("sheet").hidden) layoutPreview(); updateLinesShadow(); });
+$("lines").addEventListener("scroll", updateLinesShadow, { passive: true });
 
 // Return/Next on the keyboard moves to the next box; Done closes it.
 document.addEventListener("keydown", e => {
@@ -751,6 +772,25 @@ document.addEventListener("focusout", () => {
     }
   }, 80);
 });
+
+// iPhone keeps the keyboard up when you tap empty space (unlike a computer).
+// A tap (not a scroll) anywhere that isn't a box or button closes it.
+let tapStart = null;
+document.addEventListener("touchstart", e => {
+  const t = e.touches[0];
+  tapStart = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+}, { passive: true });
+document.addEventListener("touchend", e => {
+  const start = tapStart;
+  tapStart = null;
+  if (!start) return;
+  const t = e.changedTouches[0];
+  if (Math.abs(t.clientX - start.x) + Math.abs(t.clientY - start.y) > 10) return;   // that was a scroll
+  const active = document.activeElement;
+  if (!isTyping(active)) return;
+  if (e.target.closest && e.target.closest("input, textarea, select, button, label, a")) return;
+  active.blur();
+}, { passive: true });
 
 // Keep the quote when iPhone puts the app away (it may be closed in the background).
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveDraftNow(); });

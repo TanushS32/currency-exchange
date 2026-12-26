@@ -42,6 +42,12 @@ void main() {
       expect(totals.overLimit, isTrue);
     });
 
+    test('no limit when noCharges is on', () {
+      final totals = computeTotals(cnTotal: 2500000, service: 300, dealType: 'sale', noCharges: true);
+      expect(totals.overLimit, isFalse);
+      expect(totals.grand, 2500000);
+    });
+
     test('noCharges zeroes GST/service and grand equals CN value', () {
       for (final dealType in ['sale', 'purchase']) {
         final totals = computeTotals(

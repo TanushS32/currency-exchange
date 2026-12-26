@@ -96,18 +96,7 @@ QuoteTotals computeTotals({
   required String dealType,
   bool noCharges = false,
 }) {
-  if (cnTotal > cnLimit) {
-    return QuoteTotals(
-      cnTotal: cnTotal,
-      cnGST: 0,
-      service: service,
-      serviceGST: 0,
-      chargesRounded: 0,
-      grand: 0,
-      overLimit: true,
-    );
-  }
-
+  // The ₹10 lakh cap is for the charges table; with no charges there is no cap.
   if (noCharges) {
     return QuoteTotals(
       cnTotal: cnTotal,
@@ -117,6 +106,18 @@ QuoteTotals computeTotals({
       chargesRounded: 0,
       grand: cnTotal,
       overLimit: false,
+    );
+  }
+
+  if (cnTotal > cnLimit) {
+    return QuoteTotals(
+      cnTotal: cnTotal,
+      cnGST: 0,
+      service: service,
+      serviceGST: 0,
+      chargesRounded: 0,
+      grand: 0,
+      overLimit: true,
     );
   }
 

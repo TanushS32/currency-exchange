@@ -69,7 +69,10 @@
     .link-btn { color: var(--accent-dark); font-weight: 700; font-size: 15px; min-height: 44px; padding: 0 6px; }
 
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
-    .lines { padding: 0 12px; }
+    /* About 3 lines show; more scroll inside the card so the total stays on screen */
+    .lines { padding: 0 12px; max-height: min(350px, 46vh); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+      scroll-padding: 8px 0; }
+    .lines.scrolls { box-shadow: inset 0 -14px 12px -12px rgba(15, 23, 42, .18); }
     .line { padding: 8px 0; border-top: 1px solid var(--line); }
     .line:first-child { border-top: 0; }
     .line-row { display: flex; align-items: center; gap: 6px; }
@@ -246,7 +249,7 @@
       </div>
 
       <div class="section-head">
-        <span class="kicker">Currency lines</span>
+        <span class="kicker">Currency lines <span id="lineCount"></span></span>
         <button class="link-btn" id="addLineBtn">＋ Add</button>
       </div>
       <div class="card lines single" id="lines"></div>
