@@ -53,6 +53,10 @@
     .icon-btn { width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
       color: var(--muted); font-size: 20px; }
     .icon-btn:active { background: #EEF2F7; }
+    .clear-btn { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid #CBD5E1; border-radius: 999px; background: #fff;
+      display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+    .clear-btn span { font-size: 18px; line-height: 1; }
+    .clear-btn:active { background: #FFF1F2; border-color: var(--danger); color: var(--danger); }
 
     /* Sale / Purchase */
     .pill { display: flex; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 999px; }
@@ -81,14 +85,15 @@
     .field:focus { border-color: var(--accent); background: #F0F9FF; }
     .field::placeholder { color: #94A3B8; font-weight: 400; font-style: italic; }
     /* row 1: ● currency … amount ✕   row 2: qty × rate (wide enough for 66,60,000) */
-    .line .name { flex: 1; font-weight: 700; text-transform: uppercase; }
+    .line .name { flex: 1; font-weight: 700; text-transform: uppercase; border-color: #CBD5E1; background: #FBFDFF; }
+    .line .name:focus { border-color: var(--accent); background: #F0F9FF; }
     .line .name::placeholder { text-transform: none; }
     .line .amt { flex: none; text-align: right; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; padding-left: 4px; }
     .line .del { width: 36px; height: 44px; flex: none; color: #94A3B8; font-size: 18px; border-radius: 10px; }
     .line .del:active { color: var(--danger); background: #FFF1F2; }
     .line .row2 { padding-left: 38px; padding-right: 42px; }
     .lines.single .line .row2 { padding-left: 0; }
-    .line .qty, .line .rate { flex: 1; width: 0; text-align: right; font-variant-numeric: tabular-nums; border-color: var(--line); background: #FBFDFF; }
+    .line .qty, .line .rate { flex: 1; width: 0; text-align: right; font-variant-numeric: tabular-nums; border-color: #CBD5E1; background: #FBFDFF; }
     .line .qty:focus, .line .rate:focus { border-color: var(--accent); background: #F0F9FF; }
     .line .x { color: var(--muted); font-size: 14px; flex: none; padding: 0 2px; }
 
@@ -232,7 +237,7 @@
     <section id="quoteView">
       <header class="topbar">
         <h1>Currency Exchange</h1>
-        <button class="icon-btn" id="clearBtn" aria-label="Clear quote" title="Clear">⟲</button>
+        <button class="clear-btn" id="clearBtn" aria-label="Clear quote" title="Clear quote"><span aria-hidden="true">↺</span> Clear</button>
       </header>
 
       <div class="pill" role="tablist" aria-label="Deal type">

@@ -1,6 +1,6 @@
 /* Offline support. Network first (so a new version shows up as soon as
    you're online), falling back to the saved copy when there's no signal. */
-const CACHE = "currency-exchange-v1";
+const CACHE = "currency-exchange-v2";
 const SHELL = ["./", "index.html", "app.js", "manifest.json", "favicon.png",
   "icons/Icon-192.png", "icons/Icon-512.png", "vendor/html2canvas.min.js"];
 
