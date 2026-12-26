@@ -1,6 +1,10 @@
-# Builds the Flutter web app and publishes it to GitHub Pages (gh-pages branch)
-# on every push to main, so the live site never lags behind the code.
 name: Deploy web to GitHub Pages
+
+# The live web app (what's added to iPhone/Android home screens) is the plain
+# HTML/JS app in pwa/. The Flutter web build was replaced because on iPhone it
+# needed two taps to open the keyboard, dropped the keyboard between boxes and
+# froze after being in the background. The Flutter code is still checked here
+# because it's the Android/iOS app.
 
 on:
   push:
@@ -27,13 +31,16 @@ jobs:
           cache: true
 
       - run: flutter pub get
-
-      - run: flutter build web --release --base-href /currency-exchange/
+      # A broken change must not replace the live site.
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Check the web app's JavaScript parses
+        run: node --check pwa/app.js && node --check pwa/sw.js
 
       - uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: build/web
+          publish_dir: pwa
           publish_branch: gh-pages
           force_orphan: true
           commit_message: "Deploy ${{ github.sha }}"
