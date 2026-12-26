@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- viewport-fit=cover: draw under the notch / home bar, padded with safe-area insets below -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Currency exchange credit note calculator with GST, receipts and history.">
+  <meta name="theme-color" content="#F8FAFC">
+  <meta name="color-scheme" content="light">
+  <meta name="format-detection" content="telephone=no">
+
+  <!-- iPhone home-screen app -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Exchange">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+
+  <title>Currency Exchange</title>
+  <style>
+    :root {
+      --ink: #0F172A; --muted: #64748B; --line: #E2E8F0; --card: #FFFFFF; --bg: #F8FAFC;
+      --accent: #0EA5E9; --accent-dark: #0284C7; --danger: #BE123C;
+      --total-bg: #ECFDF3; --total-border: #BBF7D0; --total-text: #15803D;
+      --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px); --safe-right: env(safe-area-inset-right, 0px);
+      --tabbar: 56px; --actionbar: 64px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+      font-size: 15px; line-height: 1.4;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+      min-height: 100svh;
+    }
+    button, input { font: inherit; color: inherit; margin: 0; }
+    button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+    input { touch-action: manipulation; }
+    [hidden] { display: none !important; }
+
+    .app { max-width: 600px; margin: 0 auto;
+      padding: 0 calc(16px + var(--safe-right)) calc(var(--tabbar) + var(--actionbar) + var(--safe-bottom) + 24px) calc(16px + var(--safe-left)); }
+    body.typing .app { padding-bottom: 40px; }
+    .topbar { position: sticky; top: 0; z-index: 10; background: rgba(248, 250, 252, .94);
+      -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+      padding: calc(10px + var(--safe-top)) 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .topbar h1 { font-size: 22px; font-weight: 800; margin: 0; letter-spacing: -.01em; }
+    .icon-btn { width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
+      color: var(--muted); font-size: 20px; }
+    .icon-btn:active { background: #EEF2F7; }
+    .clear-btn { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid #CBD5E1; border-radius: 999px; background: #fff;
+      display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+    .clear-btn span { font-size: 18px; line-height: 1; }
+    .clear-btn:active { background: #FFF1F2; border-color: var(--danger); color: var(--danger); }
+
+    /* Sale / Purchase */
+    .pill { display: flex; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 999px; }
+    .pill button { flex: 1; min-height: 40px; border-radius: 999px; font-size: 13px; font-weight: 700;
+      letter-spacing: .05em; color: var(--muted); transition: background .15s, color .15s; }
+    .pill button.on { background: linear-gradient(135deg, var(--accent), var(--accent-dark)); color: #fff; }
+
+    .section-head { display: flex; align-items: center; justify-content: space-between; margin: 16px 4px 4px; }
+    .kicker { font-size: 11px; letter-spacing: .12em; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .link-btn { color: var(--accent-dark); font-weight: 700; font-size: 15px; min-height: 44px; padding: 0 6px; }
+
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+    /* About 3 lines show; more scroll inside the card so the total stays on screen */
+    .lines { padding: 0 12px; max-height: min(350px, 46vh); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+      scroll-padding: 8px 0; }
+    .lines.scrolls { box-shadow: inset 0 -14px 12px -12px rgba(15, 23, 42, .18); }
+    .line { padding: 8px 0; border-top: 1px solid var(--line); }
+    .line:first-child { border-top: 0; }
+    .line-row { display: flex; align-items: center; gap: 6px; }
+    .line .sel { width: 32px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; }
+    .line .sel span { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #CBD5E1; display: block; position: relative; }
+    .line.selected .sel span { border-color: var(--accent); }
+    .line.selected .sel span::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent); }
+    .lines.single .sel { display: none; }
+    .lines.single .del { visibility: hidden; }
+    /* 16px+ text: anything smaller makes iPhone zoom the page on focus */
+    .field { min-width: 0; height: 44px; border: 1px solid transparent; border-radius: 10px; background: transparent;
+      padding: 0 8px; font-size: 16px; font-weight: 600; outline: none; -webkit-appearance: none; appearance: none; }
+    .field:focus { border-color: var(--accent); background: #F0F9FF; }
+    .field::placeholder { color: #94A3B8; font-weight: 400; font-style: italic; }
+    /* row 1: ● currency … amount ✕   row 2: qty × rate (wide enough for 66,60,000) */
+    .line .name { flex: 1; font-weight: 700; text-transform: uppercase; border-color: #CBD5E1; background: #FBFDFF; }
+    .line .name:focus { border-color: var(--accent); background: #F0F9FF; }
+    .line .name::placeholder { text-transform: none; }
+    .line .amt { flex: none; text-align: right; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; padding-left: 4px; }
+    .line .del { width: 36px; height: 44px; flex: none; color: #94A3B8; font-size: 18px; border-radius: 10px; }
+    .line .del:active { color: var(--danger); background: #FFF1F2; }
+    .line .row2 { padding-left: 38px; padding-right: 42px; }
+    .lines.single .line .row2 { padding-left: 0; }
+    .line .qty, .line .rate { flex: 1; width: 0; text-align: right; font-variant-numeric: tabular-nums; border-color: #CBD5E1; background: #FBFDFF; }
+    .line .qty:focus, .line .rate:focus { border-color: var(--accent); background: #F0F9FF; }
+    .line .x { color: var(--muted); font-size: 14px; flex: none; padding: 0 2px; }
+
+    .charges { display: flex; align-items: center; gap: 8px; margin: 10px 4px 0; min-height: 48px; }
+    .charges .lbl { color: var(--muted); font-size: 14px; }
+    .charges .service { width: 110px; border: 1px solid var(--line); background: #fff; text-align: right; }
+    .charges .grow { flex: 1; display: flex; align-items: center; gap: 6px; }
+    .switch { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; min-height: 44px; }
+    .switch input { -webkit-appearance: none; appearance: none; width: 46px; height: 28px; border-radius: 999px; background: #E2E8F0;
+      position: relative; transition: background .2s; flex: none; }
+    .switch input::before { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+      background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+    .switch input:checked { background: var(--accent); }
+    .switch input:checked::before { transform: translateX(18px); }
+
+    .hero { margin-top: 14px; padding: 16px 18px 14px; border-radius: 20px; border: 1px solid var(--total-border);
+      background: linear-gradient(135deg, var(--total-bg), #F0FDF4); color: var(--total-text); }
+    .hero-top { display: flex; align-items: center; justify-content: space-between; }
+    .hero-top .kicker { color: var(--total-text); letter-spacing: .14em; }
+    .hero .details-btn { color: var(--total-text); font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 4px; }
+    .hero-total { display: flex; align-items: center; gap: 2px; }
+    .hero-total .cur { font-size: 26px; font-weight: 800; }
+    .hero-total input { flex: 1; min-width: 0; font-size: 36px; font-weight: 800; color: var(--total-text); height: 54px; padding: 0 6px;
+      font-variant-numeric: tabular-nums; }
+    .hero-total input:focus { background: rgba(255,255,255,.7); border-color: var(--total-border); }
+    .hero-total input:read-only { opacity: .85; }
+    .hero .hint { font-size: 12px; margin-top: 2px; }
+    .hero .details { border-top: 1px solid var(--total-border); margin-top: 10px; padding-top: 8px; font-size: 13px; }
+    .hero .details div { display: flex; justify-content: space-between; padding: 2px 0; }
+    .warn { margin-top: 12px; padding: 12px; border-radius: 12px; background: #FFF1F2; border: 1px solid #FECDD3; color: #9F1239; font-weight: 600; }
+
+    /* Fixed bars above the home indicator. Hidden while typing: iPhone moves
+       fixed bars around when the keyboard opens. */
+    .actionbar, .tabbar { position: fixed; left: 0; right: 0; z-index: 20; background: rgba(255,255,255,.96);
+      -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+    .actionbar { bottom: calc(var(--tabbar) + var(--safe-bottom)); padding: 8px calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
+      display: flex; gap: 12px; justify-content: center; border-top: 1px solid var(--line); }
+    .actionbar > * { max-width: 284px; }
+    .tabbar { bottom: 0; height: calc(var(--tabbar) + var(--safe-bottom)); padding-bottom: var(--safe-bottom);
+      display: flex; border-top: 1px solid var(--line); }
+    .tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      font-size: 11px; font-weight: 600; color: var(--muted); }
+    .tabbar button .ico { font-size: 20px; line-height: 1; }
+    .tabbar button.on { color: var(--accent-dark); }
+    body.typing .actionbar, body.typing .tabbar { display: none; }
+
+    .btn { flex: 1; min-height: 48px; border-radius: 14px; font-weight: 700; font-size: 16px; display: inline-flex;
+      align-items: center; justify-content: center; gap: 6px; padding: 0 14px; }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-dark)); color: #fff; }
+    .btn-outline { border: 1px solid var(--line); background: #fff; }
+    .btn:active { transform: scale(.98); }
+    .btn:disabled { opacity: .5; }
+
+    /* History */
+    .search { width: 100%; height: 46px; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 0 14px;
+      font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
+    .search:focus { border-color: var(--accent); }
+    .h-list { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+    .h-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+    .h-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .h-amt { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .tag { font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 3px 8px; border-radius: 999px; text-transform: uppercase; }
+    .tag.sale { background: #ECFDF3; color: var(--total-text); }
+    .tag.purchase { background: #FFF7ED; color: #9A3412; }
+    .h-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .h-items { margin-top: 8px; display: grid; gap: 3px; }
+    .h-item { display: grid; grid-template-columns: 1.2fr 1.4fr 1fr; gap: 6px; font-size: 12px; }
+    .h-item b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .h-item span:nth-child(2) { color: var(--muted); }
+    .h-item span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    .h-actions { display: flex; gap: 4px; margin-top: 6px; margin-left: -8px; }
+    .h-actions button { min-height: 40px; padding: 0 8px; font-weight: 700; font-size: 14px; color: var(--accent-dark); border-radius: 10px; }
+    .h-actions .danger { color: var(--danger); }
+    .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+    .backup { display: flex; gap: 10px; margin-top: 18px; }
+    .backup .btn { font-size: 14px; min-height: 44px; }
+    .note { font-size: 12px; color: var(--muted); margin-top: 8px; text-align: center; }
+
+    /* Preview sheet */
+    .sheet { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
+    .sheet-head { padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) 8px calc(12px + var(--safe-left));
+      display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); background: #fff; }
+    .sheet-head h2 { flex: 1; font-size: 17px; margin: 0; }
+    .seg { display: flex; background: #EEF2F7; border-radius: 10px; padding: 3px; }
+    .seg button { min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+    .seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(15,23,42,.12); }
+    .sheet-body { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 16px; display: flex; justify-content: center; }
+    .sheet-foot { display: flex; gap: 12px; padding: 10px calc(16px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(16px + var(--safe-left));
+      background: #fff; border-top: 1px solid var(--line); }
+    .scale-box { transform-origin: top center; }
+    .img-view { position: fixed; inset: 0; z-index: 60; background: rgba(15,23,42,.92); display: flex; flex-direction: column;
+      align-items: center; justify-content: center; padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom)); gap: 14px; }
+    .img-view img { max-width: 100%; max-height: 75svh; border-radius: 8px; -webkit-touch-callout: default; }
+    .img-view p { color: #fff; text-align: center; margin: 0; font-size: 15px; }
+
+    .toast { position: fixed; left: 50%; bottom: calc(var(--tabbar) + var(--actionbar) + var(--safe-bottom) + 12px);
+      transform: translate(-50%, 12px); opacity: 0; z-index: 80; background: #0F172A; color: #fff; padding: 10px 16px; border-radius: 12px;
+      font-size: 14px; font-weight: 600; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100vw - 32px); text-align: center; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .toast.bad { background: var(--danger); }
+    body.typing .toast { bottom: 16px; }
+
+    /* ===== Receipts (also captured as the shared picture) ===== */
+    .rc-modern { background: #fff; padding: 18px; width: 100%; max-width: 460px; color: var(--ink); }
+    .rc-modern .chip { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line);
+      font-size: 10px; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
+    .rc-modern .c { text-align: center; }
+    .rc-modern .title { font-size: 20px; font-weight: 800; margin-top: 10px; }
+    .rc-modern .sub { font-size: 12px; color: var(--muted); }
+    .rc-modern .when { font-size: 11px; color: #B2BAC7; }
+    .rc-modern .dash { border-top: 1px dashed var(--line); margin: 12px 0; }
+    .rc-modern .lbl { font-size: 11px; letter-spacing: .12em; color: var(--muted); font-weight: 700; margin-bottom: 8px; }
+    .rc-modern .it { margin-bottom: 10px; }
+    .rc-modern .it b { display: block; }
+    .rc-modern .it small { font-size: 12px; color: var(--muted); display: block; }
+    .rc-modern .it .a { text-align: right; font-size: 17px; font-weight: 700; }
+    .rc-modern .row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 14px; font-weight: 600; }
+    .rc-modern .row.m { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .rc-modern .tot { background: var(--total-bg); border: 1px solid var(--total-border); border-radius: 14px; padding: 14px; text-align: center; color: var(--total-text); }
+    .rc-modern .tot small { font-size: 11px; letter-spacing: .12em; font-weight: 700; display: block; }
+    .rc-modern .tot div { font-size: 30px; font-weight: 800; margin-top: 4px; }
+    .rc-modern .foot { font-size: 11px; color: var(--muted); text-align: center; margin-top: 10px; }
+
+    .rc-ledger { background: #fff; padding: 16px 16px 30px; width: 592px; flex: none; color: var(--ink); }
+    .rc-ledger .box { border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: 0 12px 30px rgba(15,23,42,.06); }
+    .rc-ledger .banner { background: linear-gradient(135deg, #E0F2FE, #F1F5F9); border: 1px solid var(--line); border-radius: 10px;
+      padding: 8px 10px; text-align: center; font-weight: 700; font-size: 14px; letter-spacing: .02em; margin-bottom: 12px; }
+    .rc-ledger table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 14px; }
+    .rc-ledger th, .rc-ledger td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: right; }
+    .rc-ledger th:first-child, .rc-ledger td:first-child { text-align: left; }
+    .rc-ledger th { background: #F1F5F9; font-size: 11px; letter-spacing: .12em; color: #475569; font-weight: 700; }
+    .rc-ledger tr:last-child td { border-bottom: 0; }
+    .rc-ledger .chg td { font-weight: 700; }
+    .rc-ledger .tot td { background: var(--total-bg); color: #166534; font-weight: 700; }
+    .capture-stage { position: fixed; left: -10000px; top: 0; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- ================= QUOTE ================= -->
+    <section id="quoteView">
+      <header class="topbar">
+        <h1>Currency Exchange</h1>
+        <button class="clear-btn" id="clearBtn" aria-label="Clear quote" title="Clear quote"><span aria-hidden="true">↺</span> Clear</button>
+      </header>
+
+      <div class="pill" role="tablist" aria-label="Deal type">
+        <button id="saleBtn" class="on" role="tab">SALE</button>
+        <button id="purchaseBtn" role="tab">PURCHASE</button>
+      </div>
+
+      <div class="section-head">
+        <span class="kicker">Currency lines <span id="lineCount"></span></span>
+        <button class="link-btn" id="addLineBtn">＋ Add</button>
+      </div>
+      <div class="card lines single" id="lines"></div>
+
+      <div class="charges">
+        <div class="grow" id="serviceWrap">
+          <span class="lbl">Service ₹</span>
+          <input class="field service" id="service" inputmode="decimal" enterkeyhint="done" placeholder="0"
+            autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Service charges">
+        </div>
+        <div class="grow" id="noServiceNote" hidden><span class="lbl"><i>Service charges skipped</i></span></div>
+        <label class="switch">No charges <input type="checkbox" id="noCharges" role="switch"></label>
+      </div>
+
+      <div class="hero">
+        <div class="hero-top">
+          <span class="kicker">Total payable</span>
+          <button class="details-btn" id="detailsBtn">Details ▾</button>
+        </div>
+        <div class="hero-total">
+          <span class="cur">₹</span>
+          <input class="field" id="grand" inputmode="decimal" enterkeyhint="done" value="0"
+            autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Total payable">
+        </div>
+        <div class="hint" id="grandHint" hidden></div>
+        <div class="details" id="details" hidden>
+          <div><span>CN Value</span><span id="dCn">₹0.00</span></div>
+          <div><span>GST on CN</span><span id="dCnGst">₹0.00</span></div>
+          <div><span>Service Charges</span><span id="dService">₹0.00</span></div>
+          <div><span>GST on Service</span><span id="dServiceGst">₹0.00</span></div>
+          <div><b>GST &amp; Charges (rounded)</b><b id="dCharges">₹0</b></div>
+        </div>
+      </div>
+      <div class="warn" id="overLimit" hidden>⚠️ CN value exceeds ₹10,00,000.</div>
+    </section>
+
+    <!-- ================= HISTORY ================= -->
+    <section id="historyView" hidden>
+      <header class="topbar"><h1>History</h1></header>
+      <input class="search" id="search" type="search" enterkeyhint="search" placeholder="Search currency, amount, quote no., sale…"
+        autocomplete="off" autocorrect="off" spellcheck="false">
+      <div class="h-list" id="hList"></div>
+      <div class="backup">
+        <button class="btn btn-outline" id="exportBtn">⇪ Back up</button>
+        <button class="btn btn-outline" id="importBtn">⇩ Restore</button>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+      </div>
+      <p class="note">Quotes are kept on this phone. A backup file lets you move them or keep them safe.</p>
+    </section>
+  </div>
+
+  <div class="actionbar" id="actionbar">
+    <button class="btn btn-outline" id="saveBtn">Save</button>
+    <button class="btn btn-primary" id="previewBtn">Preview &amp; Share</button>
+  </div>
+
+  <nav class="tabbar" aria-label="Sections">
+    <button class="on" id="tabQuote"><span class="ico">₹</span>Quote</button>
+    <button id="tabHistory"><span class="ico">☰</span>History</button>
+  </nav>
+
+  <!-- ================= PREVIEW ================= -->
+  <div class="sheet" id="sheet" hidden role="dialog" aria-label="Receipt preview">
+    <div class="sheet-head">
+      <button class="icon-btn" id="sheetClose" aria-label="Close">✕</button>
+      <h2>Preview</h2>
+      <div class="seg">
+        <button id="styleModern">Receipt</button>
+        <button id="styleLedger" class="on">Ledger</button>
+      </div>
+    </div>
+    <div class="sheet-body" id="sheetBody"><div class="scale-box" id="scaleBox"></div></div>
+    <div class="sheet-foot">
+      <button class="btn btn-outline" id="saveImgBtn">Save picture</button>
+      <button class="btn btn-primary" id="shareBtn">Share</button>
+    </div>
+  </div>
+
+  <div class="img-view" id="imgView" hidden>
+    <img id="imgViewImg" alt="Quote picture">
+    <p>Press and hold the picture, then tap <b>Save to Photos</b>.</p>
+    <button class="btn btn-outline" id="imgViewClose" style="flex:none;min-width:140px">Done</button>
+  </div>
+
+  <div class="capture-stage" id="captureStage" aria-hidden="true"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
