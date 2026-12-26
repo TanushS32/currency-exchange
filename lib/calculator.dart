@@ -1,11 +1,14 @@
-/// Ports the exact GST/pricing rules from the desktop app
-/// (static/app.js: computeCnGst / computeGrandForCn / solveCnTotalForGrand).
+/// The GST/pricing rules, kept identical to the desktop app
+/// (static/app.js: computeCnGst / computeGrandForCn / solveCnTotalForGrand,
+/// app.py: compute_cn_gst). Dart's double.round() rounds .5 up for positive
+/// numbers, same as JavaScript's Math.round.
 library;
 
 const double cnLimit = 1000000;
 
 double computeCnGst(double cnTotal) {
-  if (cnTotal.isNaN || !cnTotal.isFinite || cnTotal <= 0) return 45;
+  // Nothing exchanged, no GST (an empty quote used to show ₹45).
+  if (cnTotal.isNaN || !cnTotal.isFinite || cnTotal <= 0) return 0;
 
   if (cnTotal <= 25000) {
     return 45;
@@ -35,20 +38,16 @@ double solveCnTotalForGrand(double targetGrand, double service, String dealType,
 
   double low = 0;
   double high = targetGrand > 1 ? targetGrand : 1;
-  int guard = 0;
 
-  // computeGrandForCn is monotonically increasing in cnTotal for both deal
-  // types (charges grow sub-linearly relative to cnTotal), so both cases
-  // use the same "increasing function" bisection direction.
-  while (computeGrandForCn(high, service, dealType) < targetGrand && guard < 60) {
+  // computeGrandForCn increases with cnTotal for both deal types (charges
+  // grow far slower than cnTotal), so a plain bisection finds it.
+  for (int guard = 0; computeGrandForCn(high, service, dealType) < targetGrand && guard < 60; guard += 1) {
     high *= 2;
-    guard += 1;
   }
 
-  for (int i = 0; i < 40; i += 1) {
+  for (int i = 0; i < 50; i += 1) {
     final mid = (low + high) / 2;
-    final grand = computeGrandForCn(mid, service, dealType);
-    if (grand >= targetGrand) {
+    if (computeGrandForCn(mid, service, dealType) >= targetGrand) {
       high = mid;
     } else {
       low = mid;
@@ -86,6 +85,9 @@ class QuoteTotals {
     grand: 0,
     overLimit: false,
   );
+
+  /// Charges are shown (banner, GST rows) whenever any were applied.
+  bool get hasCharges => chargesRounded != 0 || cnGST > 0;
 }
 
 QuoteTotals computeTotals({

@@ -10,6 +10,11 @@ workflows:
       - name: Add iOS platform files (generated here since it wasn't run locally)
         script: |
           flutter create --platforms=ios --org com.tanush.exchange .
+      - name: Add the Photos permission texts (Save to Photos crashes without them)
+        script: |
+          PLIST=ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string 'Saves quote pictures to your Photos.'" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Saves quote pictures to the Currency Exchange album in Photos.'" "$PLIST" || true
       - name: Get Flutter packages
         script: |
           flutter packages pub get

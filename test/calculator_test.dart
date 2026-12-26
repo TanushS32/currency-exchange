@@ -3,9 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('computeCnGst', () {
-    test('flat 45 for zero/negative/small CN', () {
-      expect(computeCnGst(0), 45);
-      expect(computeCnGst(-10), 45);
+    test('no GST when nothing is exchanged', () {
+      expect(computeCnGst(0), 0);
+      expect(computeCnGst(-10), 0);
+      expect(computeTotals(cnTotal: 0, service: 0, dealType: 'sale').grand, 0);
+    });
+
+    test('flat 45 for small CN', () {
+      expect(computeCnGst(1), 45);
       expect(computeCnGst(25000), 45);
     });
 
@@ -64,5 +69,12 @@ void main() {
         expect(solvedCn, closeTo(originalCn, 1));
       });
     }
+  });
+
+  test('charges ending in .5 round up, same as the desktop app', () {
+    // 45 + 67500 * 0.0018 = 166.5 -> 167
+    final totals = computeTotals(cnTotal: 92500, service: 0, dealType: 'sale');
+    expect(totals.chargesRounded, 167);
+    expect(totals.grand, 92667);
   });
 }

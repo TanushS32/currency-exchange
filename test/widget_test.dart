@@ -15,6 +15,11 @@ Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 10; i += 1) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+  // The History tab's database reads run on a real background isolate, not
+  // the test's fake clock: give them real time to finish, or the test can end
+  // with sqflite's lock timer still pending.
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+  await tester.pump();
 }
 
 void main() {
@@ -49,12 +54,12 @@ void main() {
     await tester.pump();
 
     // Amount for the single line should be 100 * 80 = 8000.
-    expect(find.text('₹8000'), findsOneWidget);
+    expect(find.text('₹8,000'), findsOneWidget);
 
     // Expand the total hero's details to check the CN value breakdown.
     await tester.tap(find.text('Details'));
     await tester.pump();
-    expect(find.textContaining('8000.00'), findsWidgets);
+    expect(find.textContaining('8,000.00'), findsWidgets);
   });
 
   testWidgets('Switching to Purchase updates the deal toggle state', (WidgetTester tester) async {
@@ -91,7 +96,7 @@ void main() {
     // Ledger is the default style — its distinctive elements should be visible.
     expect(find.text('PAYMENT FROM SAVINGS ACCOUNT ONLY'), findsOneWidget);
     expect(find.text('TOTAL'), findsOneWidget);
-    expect(find.text('8045'), findsOneWidget);
+    expect(find.text('8,045'), findsOneWidget);
   });
 
   testWidgets('Ledger view hides the savings-account banner when No Charges is on', (WidgetTester tester) async {
@@ -117,6 +122,6 @@ void main() {
     expect(find.text('TOTAL'), findsOneWidget);
     // With no charges, total equals the item amount (8000), so it's fine
     // for this to appear more than once (item line + total row).
-    expect(find.text('8000'), findsWidgets);
+    expect(find.text('8,000'), findsWidgets);
   });
 }

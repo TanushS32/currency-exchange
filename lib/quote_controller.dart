@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'calculator.dart';
@@ -18,9 +20,10 @@ class LineRowControllers {
         qty = TextEditingController(text: qty == null ? '' : formatQty(qty)),
         rate = TextEditingController(text: rate == null ? '' : formatQty(rate));
 
-  double get qtyValue => double.tryParse(qty.text) ?? 0;
-  double get rateValue => double.tryParse(rate.text) ?? 0;
+  double get qtyValue => parseAmount(qty.text);
+  double get rateValue => parseAmount(rate.text);
   double get amount => qtyValue * rateValue;
+  bool get isBlank => name.text.trim().isEmpty && amount == 0;
 
   void dispose() {
     name.dispose();
@@ -37,6 +40,12 @@ class QuoteController extends ChangeNotifier {
   bool noCharges = false;
   bool isEditingGrand = false;
   bool _reverseUpdate = false;
+  String _grandAtEditStart = '';
+
+  /// What was saved last (and its id), so Save then Preview & Share — or
+  /// opening the preview twice — doesn't store the same quote again.
+  String? _lastSavedSignature;
+  int? lastSavedId;
 
   /// When multiple currency lines exist, editing "Total Payable" needs to
   /// know which line should absorb the difference. Null means "none picked
@@ -65,14 +74,34 @@ class QuoteController extends ChangeNotifier {
     recalculate();
   }
 
+  /// Text fields may still be attached to a row's controllers during the
+  /// frame that removes them, so they are disposed after that frame.
+  void _retire(LineRowControllers row) {
+    row.name.removeListener(recalculate);
+    row.qty.removeListener(recalculate);
+    row.rate.removeListener(recalculate);
+    try {
+      WidgetsBinding.instance.addPostFrameCallback((_) => row.dispose());
+    } catch (_) {
+      row.dispose(); // no Flutter binding (plain unit tests)
+    }
+  }
+
+  void _retireAll() {
+    for (final r in rows) {
+      _retire(r);
+    }
+    rows.clear();
+  }
+
   void selectRow(int index) {
     selectedRowIndex = index;
     notifyListeners();
   }
 
   void removeRow(int index) {
-    rows[index].dispose();
-    rows.removeAt(index);
+    if (index < 0 || index >= rows.length) return;
+    _retire(rows.removeAt(index));
     if (rows.isEmpty) {
       selectedRowIndex = null;
       addRow();
@@ -101,12 +130,21 @@ class QuoteController extends ChangeNotifier {
   }
 
   void beginGrandEdit() {
+    if (isEditingGrand) return;
     isEditingGrand = true;
+    _grandAtEditStart = grandCtrl.text;
   }
 
   void endGrandEdit() {
+    if (!isEditingGrand) return;
     isEditingGrand = false;
-    _calculateFromGrand();
+    // Only work the qty out again if the total was actually changed —
+    // tapping in and out used to nudge the qty by rounding.
+    if (grandCtrl.text.trim() == _grandAtEditStart.trim()) {
+      recalculate();
+    } else {
+      _calculateFromGrand();
+    }
   }
 
   void _calculateFromGrand() {
@@ -133,8 +171,8 @@ class QuoteController extends ChangeNotifier {
       if (i != targetIndex) fixedAmount += rows[i].amount;
     }
 
-    final targetGrand = double.tryParse(grandCtrl.text) ?? 0;
-    final service = double.tryParse(serviceCtrl.text) ?? 0;
+    final targetGrand = parseAmount(grandCtrl.text);
+    final service = parseAmount(serviceCtrl.text);
     final cnTotal = solveCnTotalForGrand(targetGrand, service, dealType, noCharges: noCharges);
     final qty = (cnTotal - fixedAmount) / rate;
 
@@ -146,12 +184,12 @@ class QuoteController extends ChangeNotifier {
 
   void recalculate() {
     final cnTotal = rows.fold<double>(0, (sum, r) => sum + r.amount);
-    final service = double.tryParse(serviceCtrl.text) ?? 0;
+    final service = parseAmount(serviceCtrl.text);
 
     totals = computeTotals(cnTotal: cnTotal, service: service, dealType: dealType, noCharges: noCharges);
 
     if (!isEditingGrand) {
-      grandCtrl.text = totals.overLimit ? '' : formatMoney(totals.grand);
+      grandCtrl.text = totals.overLimit ? '' : formatMoneyPlain(totals.grand);
     }
 
     notifyListeners();
@@ -159,11 +197,15 @@ class QuoteController extends ChangeNotifier {
 
   bool get grandEditable => rows.length == 1 || (selectedRowIndex != null && selectedRowIndex! < rows.length);
 
+  /// Why the quote can't be saved/shared yet, or null when it can.
+  String? get saveProblem {
+    if (totals.overLimit) return 'CN value exceeds ₹10,00,000.';
+    if (totals.cnTotal <= 0) return 'Enter a currency line with a qty and rate first.';
+    return null;
+  }
+
   void clear() {
-    for (final r in rows) {
-      r.dispose();
-    }
-    rows.clear();
+    _retireAll();
     serviceCtrl.text = '';
     dealType = 'sale';
     noCharges = false;
@@ -172,10 +214,7 @@ class QuoteController extends ChangeNotifier {
   }
 
   void loadExchange(Exchange exchange) {
-    for (final r in rows) {
-      r.dispose();
-    }
-    rows.clear();
+    _retireAll();
     selectedRowIndex = null;
 
     if (exchange.items.isEmpty) {
@@ -187,27 +226,44 @@ class QuoteController extends ChangeNotifier {
     }
 
     selectedRowIndex = null;
-    serviceCtrl.text = formatQty(exchange.service);
+    serviceCtrl.text = exchange.service == 0 ? '' : formatQty(exchange.service);
     dealType = exchange.dealType;
-    noCharges = false;
+    noCharges = exchange.noCharges; // was always reset, so charges came back
     recalculate();
   }
 
-  Exchange buildExchangeForSave() {
-    final items = rows
-        .map((r) => ExchangeItem(name: r.name.text, qty: r.qtyValue, rate: r.rateValue))
-        .toList();
+  List<ExchangeItem> get _items => rows
+      .where((r) => !r.isBlank) // blank lines aren't worth storing
+      .map((r) => ExchangeItem(name: r.name.text.trim(), qty: r.qtyValue, rate: r.rateValue))
+      .toList();
 
+  Exchange buildExchangeForSave() {
     return Exchange(
       createdAt: DateTime.now(),
       dealType: dealType,
+      noCharges: noCharges,
       cnTotal: totals.cnTotal,
       service: totals.service,
       gstExchange: totals.cnGST,
       gstService: totals.serviceGST,
       grandTotal: totals.grand,
-      items: items,
+      items: _items,
     );
+  }
+
+  String get _signature => jsonEncode({
+        'd': dealType,
+        'n': noCharges,
+        's': totals.service,
+        'i': [for (final i in _items) [i.name, i.qty, i.rate]],
+      });
+
+  /// True when exactly this quote was the last one saved.
+  bool get isAlreadySaved => _lastSavedSignature == _signature;
+
+  void markSaved(int id) {
+    _lastSavedSignature = _signature;
+    lastSavedId = id;
   }
 
   @override

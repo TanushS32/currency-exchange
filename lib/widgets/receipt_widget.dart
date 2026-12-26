@@ -91,7 +91,7 @@ class _ModernReceipt extends StatelessWidget {
                 children: [
                   Text(item.name.isEmpty ? '—' : item.name,
                       style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text('${formatQty(item.qty)} × ${formatQty(item.rate)}',
+                  Text('${formatQtyGrouped(item.qty)} × ${formatQty(item.rate)}',
                       style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                   Align(
                     alignment: Alignment.centerRight,
@@ -104,7 +104,7 @@ class _ModernReceipt extends StatelessWidget {
         const _DashedDivider(),
         _SummaryRow('Exchange Value', '₹${formatMoney(data.totals.cnTotal)}'),
         const SizedBox(height: 4),
-        if (data.totals.cnGST > 0) ...[
+        if (data.totals.hasCharges) ...[
           _SummaryRow('GST on Exchange', '₹${formatMoney2(data.totals.cnGST)}', muted: true),
           _SummaryRow('Service Charges', '₹${formatMoney(data.totals.service)}', muted: true),
           _SummaryRow('GST on Service', '₹${formatMoney2(data.totals.serviceGST)}', muted: true),
@@ -152,7 +152,7 @@ class _LedgerReceipt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visibleItems = data.items.where((i) => i.amount != 0).toList();
-    final showCharges = data.totals.cnGST > 0;
+    final showCharges = data.totals.hasCharges;
 
     return Container(
       color: Colors.white,
@@ -224,7 +224,7 @@ class _LedgerReceipt extends StatelessWidget {
                         ),
                         Expanded(
                           flex: 2,
-                          child: Text(formatQty(visibleItems[i].qty),
+                          child: Text(formatQtyGrouped(visibleItems[i].qty),
                               textAlign: TextAlign.right, style: const TextStyle(fontSize: 14, color: AppColors.ink)),
                         ),
                         Expanded(

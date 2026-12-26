@@ -17,6 +17,7 @@ class PreviewScreen extends StatefulWidget {
   final List<ExchangeItem> items;
   final QuoteTotals totals;
   final DateTime timestamp;
+  final int? quoteNumber;
 
   const PreviewScreen({
     super.key,
@@ -24,6 +25,7 @@ class PreviewScreen extends StatefulWidget {
     required this.items,
     required this.totals,
     required this.timestamp,
+    this.quoteNumber,
   });
 
   @override
@@ -39,7 +41,23 @@ class _PreviewScreenState extends State<PreviewScreen> {
     // pixelRatio 2 mirrors the desktop app's html2canvas capture (scale: 2)
     // so exported images come out at the same resolution/crispness.
     final bytes = await _screenshotController.capture(pixelRatio: 2);
-    return bytes!;
+    if (bytes == null) throw StateError('The picture could not be made.');
+    return bytes;
+  }
+
+  /// e.g. quote-12-sale-71347-2026-12-26.png
+  String get _fileName {
+    final t = widget.timestamp;
+    final date = '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+    final no = widget.quoteNumber == null ? '' : '-${widget.quoteNumber}';
+    return 'quote$no-${widget.dealType}-${widget.totals.grand.round()}-$date.png';
+  }
+
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _saveToGallery() async {
@@ -48,21 +66,17 @@ class _PreviewScreenState extends State<PreviewScreen> {
       final bytes = await _captureBytes();
       if (kIsWeb) {
         // Browsers have no gallery API — this triggers a normal file download.
-        downloadBytesOnWeb(bytes, 'exchange-summary-${DateTime.now().millisecondsSinceEpoch}.png');
+        downloadBytesOnWeb(bytes, _fileName);
       } else {
-        await Gal.putImageBytes(bytes, album: 'Currency Exchange', name: 'exchange-summary');
+        if (!await Gal.hasAccess(toAlbum: true) && !await Gal.requestAccess(toAlbum: true)) {
+          _snack('Allow photo access in Settings to save quotes to Photos.');
+          return;
+        }
+        await Gal.putImageBytes(bytes, album: 'Currency Exchange', name: _fileName.replaceAll('.png', ''));
       }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(kIsWeb ? 'Downloaded' : 'Saved to Photos')),
-        );
-      }
+      _snack(kIsWeb ? 'Downloaded' : 'Saved to Photos');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save image: $e')),
-        );
-      }
+      _snack(e is StateError ? e.message : 'Could not save the picture.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -72,14 +86,17 @@ class _PreviewScreenState extends State<PreviewScreen> {
     setState(() => _busy = true);
     try {
       final bytes = await _captureBytes();
-      final file = XFile.fromData(bytes, name: 'exchange-summary.png', mimeType: 'image/png');
-      await Share.shareXFiles([file]);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not share image: $e')),
-        );
+      final file = XFile.fromData(bytes, name: _fileName, mimeType: 'image/png');
+      try {
+        await Share.shareXFiles([file]);
+      } catch (_) {
+        if (!kIsWeb) rethrow;
+        // Most desktop browsers can't share files: download it instead.
+        downloadBytesOnWeb(bytes, _fileName);
+        _snack("This browser can't share pictures, so it was downloaded instead.");
       }
+    } catch (e) {
+      _snack(e is StateError ? e.message : 'Could not share the picture.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

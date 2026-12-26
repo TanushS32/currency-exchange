@@ -38,9 +38,9 @@ class ExchangeItem {
 
   factory ExchangeItem.fromMap(Map<String, dynamic> map) {
     return ExchangeItem(
-      id: map['id'] as int?,
-      exchangeId: map['exchange_id'] as int?,
-      name: (map['name'] ?? '') as String,
+      id: (map['id'] as num?)?.toInt(),
+      exchangeId: (map['exchange_id'] as num?)?.toInt(),
+      name: (map['name'] ?? '').toString(),
       qty: (map['qty'] as num?)?.toDouble() ?? 0,
       rate: (map['rate'] as num?)?.toDouble() ?? 0,
     );
@@ -51,6 +51,7 @@ class Exchange {
   final int? id;
   final DateTime createdAt;
   final String dealType; // 'sale' | 'purchase'
+  final bool noCharges;
   final double cnTotal;
   final double service;
   final double gstExchange;
@@ -62,6 +63,7 @@ class Exchange {
     this.id,
     required this.createdAt,
     required this.dealType,
+    this.noCharges = false,
     required this.cnTotal,
     required this.service,
     required this.gstExchange,
@@ -75,6 +77,7 @@ class Exchange {
       if (id != null) 'id': id,
       'created_at': createdAt.toIso8601String(),
       'deal_type': dealType,
+      'no_charges': noCharges ? 1 : 0,
       'cn_total': cnTotal,
       'service': service,
       'gst_exchange': gstExchange,
@@ -84,16 +87,35 @@ class Exchange {
   }
 
   factory Exchange.fromMap(Map<String, dynamic> map, {List<ExchangeItem> items = const []}) {
+    final cnTotal = (map['cn_total'] as num?)?.toDouble() ?? 0;
+    final gstExchange = (map['gst_exchange'] as num?)?.toDouble() ?? 0;
+    final rawNoCharges = map['no_charges'];
     return Exchange(
-      id: map['id'] as int?,
-      createdAt: DateTime.parse(map['created_at'] as String),
-      dealType: (map['deal_type'] ?? 'sale') as String,
-      cnTotal: (map['cn_total'] as num?)?.toDouble() ?? 0,
+      id: (map['id'] as num?)?.toInt(),
+      createdAt: DateTime.tryParse((map['created_at'] ?? '').toString()) ?? DateTime.fromMillisecondsSinceEpoch(0),
+      dealType: map['deal_type'] == 'purchase' ? 'purchase' : 'sale',
+      // Quotes saved before no_charges was stored: with charges on, GST on
+      // the CN is never 0, so a 0 means No Charges was on.
+      noCharges: rawNoCharges == null ? (gstExchange == 0 && cnTotal > 0) : (rawNoCharges == true || rawNoCharges == 1),
+      cnTotal: cnTotal,
       service: (map['service'] as num?)?.toDouble() ?? 0,
-      gstExchange: (map['gst_exchange'] as num?)?.toDouble() ?? 0,
+      gstExchange: gstExchange,
       gstService: (map['gst_service'] as num?)?.toDouble() ?? 0,
       grandTotal: (map['grand_total'] as num?)?.toDouble() ?? 0,
       items: items,
     );
+  }
+
+  /// True when the quote mentions [query] in a currency name, its number,
+  /// its total or its deal type.
+  bool matches(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    if (dealType == q) return true;
+    if (items.any((i) => i.name.toLowerCase().contains(q))) return true;
+    final digits = q.replaceAll(RegExp(r'[,₹\s#]'), '');
+    final n = double.tryParse(digits);
+    if (n != null && (grandTotal.round() == n.round() || id == n.toInt())) return true;
+    return false;
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../database.dart';
@@ -17,8 +19,14 @@ class HistoryTab extends StatefulWidget {
 }
 
 class HistoryTabState extends State<HistoryTab> {
+  static const _pageSize = 50;
+
   List<Exchange> _history = [];
   bool _loading = true;
+  String? _error;
+  int _limit = _pageSize;
+  final TextEditingController _search = TextEditingController();
+  Timer? _debounce;
 
   @override
   void initState() {
@@ -26,13 +34,41 @@ class HistoryTabState extends State<HistoryTab> {
     refresh();
   }
 
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
   Future<void> refresh() async {
-    setState(() => _loading = true);
-    final history = await AppDatabase.instance.loadHistory();
     if (!mounted) return;
     setState(() {
-      _history = history;
-      _loading = false;
+      _loading = _history.isEmpty;
+      _error = null;
+    });
+    try {
+      final history = await AppDatabase.instance.loadHistory(limit: _limit, query: _search.text);
+      if (!mounted) return;
+      setState(() {
+        _history = history;
+        _loading = false;
+      });
+    } catch (e) {
+      // used to leave the spinner running forever
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'History could not be loaded.';
+      });
+    }
+  }
+
+  void _onSearchChanged(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      _limit = _pageSize;
+      refresh();
     });
   }
 
@@ -40,7 +76,8 @@ class HistoryTabState extends State<HistoryTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete this quote?'),
+        title: Text('Delete quote #${exchange.id}?'),
+        content: const Text("This can't be undone."),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
@@ -48,32 +85,90 @@ class HistoryTabState extends State<HistoryTab> {
       ),
     );
     if (confirmed != true) return;
-    await AppDatabase.instance.deleteExchange(exchange.id!);
+    try {
+      await AppDatabase.instance.deleteExchange(exchange.id!);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not delete the quote.')));
+      }
+    }
     refresh();
   }
 
   @override
   Widget build(BuildContext context) {
+    final searching = _search.text.trim().isNotEmpty;
+    final Widget body;
+    if (_loading) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (_error != null) {
+      body = Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(_error!, style: const TextStyle(color: AppColors.danger)),
+          TextButton(onPressed: refresh, child: const Text('Try again')),
+        ]),
+      );
+    } else if (_history.isEmpty) {
+      body = Center(
+        child: Text(searching ? 'No quotes match that search.' : 'No history yet',
+            style: const TextStyle(color: AppColors.muted)),
+      );
+    } else {
+      final more = _history.length >= _limit;
+      body = RefreshIndicator(
+        onRefresh: refresh,
+        child: ListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          itemCount: _history.length + (more ? 1 : 0),
+          itemBuilder: (context, index) {
+            if (index == _history.length) {
+              return OutlinedButton(
+                onPressed: () {
+                  _limit += _pageSize;
+                  refresh();
+                },
+                child: const Text('Show more'),
+              );
+            }
+            return _HistoryCard(
+              exchange: _history[index],
+              onLoad: () => widget.onLoad(_history[index]),
+              onDelete: () => _delete(_history[index]),
+            );
+          },
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Text('History')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _history.isEmpty
-              ? const Center(
-                  child: Text('No history yet', style: TextStyle(color: AppColors.muted)),
-                )
-              : RefreshIndicator(
-                  onRefresh: refresh,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                    itemCount: _history.length,
-                    itemBuilder: (context, index) => _HistoryCard(
-                      exchange: _history[index],
-                      onLoad: () => widget.onLoad(_history[index]),
-                      onDelete: () => _delete(_history[index]),
-                    ),
-                  ),
-                ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: TextField(
+              controller: _search,
+              onChanged: _onSearchChanged,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search currency, amount, quote no., sale/purchase',
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                suffixIcon: searching
+                    ? IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () {
+                          _search.clear();
+                          _onSearchChanged('');
+                        },
+                      )
+                    : null,
+              ),
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      ),
     );
   }
 }
@@ -122,7 +217,14 @@ class _HistoryCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 2),
-          Text(formatDateTime(exchange.createdAt), style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+          Text(
+            [
+              if (exchange.id != null) '#${exchange.id}',
+              formatDateTime(exchange.createdAt),
+              if (exchange.noCharges) 'No charges',
+            ].join(' · '),
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
           if (exchange.items.isNotEmpty) ...[
             const SizedBox(height: 10),
             ...exchange.items.map((item) => Padding(
@@ -136,7 +238,7 @@ class _HistoryCard extends StatelessWidget {
                       ),
                       Expanded(
                         flex: 3,
-                        child: Text('${formatQty(item.qty)} × ${formatQty(item.rate)}',
+                        child: Text('${formatQtyGrouped(item.qty)} × ${formatQty(item.rate)}',
                             style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                       ),
                       Expanded(

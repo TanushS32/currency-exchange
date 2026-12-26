@@ -32,8 +32,26 @@
 
   <title>Currency Exchange</title>
   <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0EA5E9">
+  <style>
+    /* Shown while Flutter downloads and starts (it was a blank white page). */
+    html, body { margin: 0; height: 100%; background: #F8FAFC; }
+    #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 14px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #64748B; font-size: 14px; transition: opacity .25s ease; }
+    #loading .spin { width: 34px; height: 34px; border: 3px solid #E2E8F0; border-top-color: #0EA5E9;
+      border-radius: 50%; animation: spin .8s linear infinite; }
+    #loading b { color: #0F172A; font-size: 18px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
 </head>
 <body>
+  <div id="loading" aria-live="polite">
+    <div class="spin"></div>
+    <b>Currency Exchange</b>
+    <span>Loading…</span>
+    <noscript>This app needs JavaScript turned on.</noscript>
+  </div>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

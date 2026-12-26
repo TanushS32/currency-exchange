@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../database.dart';
 import '../quote_controller.dart';
@@ -19,41 +20,50 @@ class QuoteTab extends StatefulWidget {
 class _QuoteTabState extends State<QuoteTab> {
   bool _saving = false;
 
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
+  }
+
   Future<void> _save({bool silent = false}) async {
     final controller = widget.controller;
-    if (controller.totals.overLimit) {
-      if (!silent) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('CN value exceeds ₹10,00,000.')),
-        );
-      }
+    final problem = controller.saveProblem;
+    if (problem != null) {
+      if (!silent) _snack(problem);
+      return;
+    }
+    // Save, then Preview & Share (which saves too) used to store it twice.
+    if (controller.isAlreadySaved) {
+      if (!silent) _snack('Already saved as quote #${controller.lastSavedId}');
       return;
     }
 
     setState(() => _saving = true);
     try {
       final exchange = controller.buildExchangeForSave();
-      await AppDatabase.instance.saveExchange(exchange);
+      final id = await AppDatabase.instance.saveExchange(exchange);
+      controller.markSaved(id);
       widget.onSaved();
-      if (!silent && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Quote saved')),
-        );
-      }
+      if (!silent) _snack('Saved quote #$id');
+    } catch (e) {
+      // was unhandled: the error vanished and nothing told the user
+      _snack(e is StateError ? e.message : 'Could not save the quote.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _openPreview() {
+  Future<void> _openPreview() async {
     final controller = widget.controller;
-    if (controller.totals.overLimit) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('CN value exceeds ₹10,00,000.')),
-      );
+    final problem = controller.saveProblem;
+    if (problem != null) {
+      _snack(problem);
       return;
     }
-    _save(silent: true);
+    await _save(silent: true);
+    if (!mounted) return;
     final exchange = controller.buildExchangeForSave();
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => PreviewScreen(
@@ -61,6 +71,7 @@ class _QuoteTabState extends State<QuoteTab> {
         items: exchange.items,
         totals: controller.totals,
         timestamp: exchange.createdAt,
+        quoteNumber: controller.isAlreadySaved ? controller.lastSavedId : null,
       ),
     ));
   }
@@ -327,6 +338,8 @@ class _ReceiptLine extends StatelessWidget {
                 child: TextField(
                   controller: row.name,
                   textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.next,
+                  inputFormatters: [LengthLimitingTextInputFormatter(100)],
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
                   decoration: const InputDecoration(
                     isCollapsed: true,
@@ -343,6 +356,8 @@ class _ReceiptLine extends StatelessWidget {
                   key: ValueKey('qty-$index'),
                   controller: row.qty,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [DecimalInputFormatter()],
+                  textInputAction: TextInputAction.next,
                   textAlign: TextAlign.right,
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink),
                   decoration: const InputDecoration(
@@ -360,6 +375,8 @@ class _ReceiptLine extends StatelessWidget {
                   key: ValueKey('rate-$index'),
                   controller: row.rate,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [DecimalInputFormatter()],
+                  textInputAction: TextInputAction.next,
                   textAlign: TextAlign.right,
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink),
                   decoration: const InputDecoration(
@@ -415,10 +432,11 @@ class _ChargesRow extends StatelessWidget {
                       children: [
                         const Text('Service ', style: TextStyle(fontSize: 13, color: AppColors.muted)),
                         SizedBox(
-                          width: 70,
+                          width: 90,
                           child: TextField(
                             controller: controller.serviceCtrl,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            inputFormatters: [DecimalInputFormatter()],
                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink),
                             decoration: const InputDecoration(
                               isCollapsed: true,
@@ -461,6 +479,29 @@ class _TotalHero extends StatefulWidget {
 
 class _TotalHeroState extends State<_TotalHero> {
   bool _expanded = false;
+  final FocusNode _grandFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    // Begin/end editing on focus, not on tap: Tab on the web or the keyboard's
+    // Done button now apply the total too.
+    _grandFocus.addListener(() {
+      if (_grandFocus.hasFocus) {
+        widget.controller.beginGrandEdit();
+        final c = widget.controller.grandCtrl;
+        c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+      } else {
+        widget.controller.endGrandEdit();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _grandFocus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -515,11 +556,13 @@ class _TotalHeroState extends State<_TotalHero> {
               Expanded(
                 child: TextField(
                   controller: controller.grandCtrl,
+                  focusNode: _grandFocus,
                   enabled: controller.grandEditable,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  onTap: controller.beginGrandEdit,
-                  onTapOutside: (_) => controller.endGrandEdit(),
-                  onSubmitted: (_) => controller.endGrandEdit(),
+                  inputFormatters: [DecimalInputFormatter()],
+                  textInputAction: TextInputAction.done,
+                  onTapOutside: (_) => _grandFocus.unfocus(),
+                  onSubmitted: (_) => _grandFocus.unfocus(),
                   style: const TextStyle(color: AppColors.receiptTotalText, fontWeight: FontWeight.w800, fontSize: 34, height: 1.1),
                   decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none),
                 ),
